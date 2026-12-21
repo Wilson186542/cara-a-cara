@@ -23,9 +23,8 @@
       </div>
 
       <div class="top-actions">
-        <button class="pill-btn score-pill" id="score-btn" type="button" title="Toque para +1 ponto">
-          <span aria-hidden="true">⭐</span>
-          <span id="score-value">0</span>
+        <button class="pill-btn score-pill" id="score-btn" type="button" title="Placar">
+          <span id="score-value">⭐ 0</span>
         </button>
 
         <button class="pill-btn mode-btn" id="mode-toggle-btn" type="button" title="Alternar entre Modo Zoado e Modo Clássico">
@@ -39,10 +38,19 @@
         </button>
 
         <button class="pill-btn new-game-btn" id="new-game-btn" type="button">
-          Nova Partida
+          Sala
         </button>
       </div>
     </header>
+
+    <!-- Online Turn & Status Banner -->
+    <div class="turn-banner hidden" id="turn-banner" role="status" aria-live="polite">
+      <div class="turn-main" id="turn-label">⏳ Conectando...</div>
+      <div class="turn-meta">
+        <span class="turn-chip" id="opp-standing-badge">Outro: 24/24</span>
+        <span class="turn-chip room-chip" id="banner-room-chip">----</span>
+      </div>
+    </div>
 
     <!-- Board Surface -->
     <main class="board-container">
@@ -50,12 +58,12 @@
       <div class="board-grid" id="board-grid" role="grid" aria-label="Tabuleiro Cara a Cara"></div>
     </main>
 
-    <!-- Fixed Bottom Dock (Secret Slot + Guess Button) -->
+    <!-- Fixed Bottom Dock (Secret Slot + Pass Turn + Guess Button) -->
     <footer class="bottom-dock">
       <div class="secret-slot" id="secret-slot">
         <button class="secret-card-preview" id="secret-preview-btn" type="button" aria-label="Ver ou ocultar sua pessoa secreta">
           <div class="secret-thumb-wrap">
-            <img id="secret-img" src="assets/people/01.jpg" alt="Pessoa secreta" />
+            <img id="secret-img" src="assets/zoado/01.jpg" alt="Pessoa secreta" />
             <div class="secret-hidden-overlay" id="secret-hidden-overlay" aria-hidden="true">
               <span>?</span>
             </div>
@@ -78,31 +86,109 @@
         </div>
       </div>
 
-      <button class="guess-btn" id="open-guess-btn" type="button">
-        <span aria-hidden="true">🎯</span>
-        <span>Dar Chute</span>
-      </button>
+      <div class="dock-right-actions">
+        <button class="pass-turn-btn hidden" id="pass-turn-btn" type="button">
+          <span aria-hidden="true">➡️</span>
+          <span>Passar Vez</span>
+        </button>
+
+        <button class="guess-btn" id="open-guess-btn" type="button">
+          <span aria-hidden="true">🎯</span>
+          <span>Chutar</span>
+        </button>
+      </div>
     </footer>
   </div>
 
   <!-- Confetti Canvas -->
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
+  <!-- Lobby / Online Room Modal -->
+  <div class="modal-backdrop hidden" id="lobby-modal" role="dialog" aria-modal="true" aria-labelledby="lobby-modal-title">
+    <div class="modal-card modal-lobby">
+      <div class="modal-header">
+        <h2 id="lobby-modal-title">🌐 Cara a Cara Online</h2>
+        <button class="modal-close-btn hidden" id="close-lobby-modal" type="button" aria-label="Fechar">✕</button>
+      </div>
+      <p class="modal-subtitle">
+        Jogue ao vivo com outro celular! Quem criar a sala e escolher o modo primeiro define o jogo pros dois.
+      </p>
+
+      <div class="mode-selector" role="group" aria-label="Modo de jogo">
+        <button class="mode-pill active" id="lobby-mode-zoado" type="button">🤡 Modo Zoado</button>
+        <button class="mode-pill" id="lobby-mode-classic" type="button">🧑 Clássico</button>
+      </div>
+
+      <div class="lobby-section" id="lobby-initial-view">
+        <button class="primary-action-btn" id="create-room-btn" type="button">
+          ✨ Criar Sala Online
+        </button>
+
+        <div class="lobby-divider"><span>ou entre com código</span></div>
+
+        <form class="join-room-form" id="join-room-form">
+          <input
+            type="text"
+            id="room-code-input"
+            class="room-code-input"
+            placeholder="EX: K7M2"
+            maxlength="6"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            aria-label="Código da sala"
+          />
+          <button class="primary-action-btn join-btn" id="join-room-btn" type="submit">
+            Entrar
+          </button>
+        </form>
+
+        <p class="lobby-error hidden" id="lobby-error"></p>
+
+        <button class="secondary-action-btn offline-btn" id="play-offline-btn" type="button">
+          📱 Jogar Offline (sem sala)
+        </button>
+      </div>
+
+      <div class="lobby-waiting hidden" id="lobby-waiting-view">
+        <p class="waiting-status" id="lobby-waiting-status">Aguardando outro jogador entrar...</p>
+        <div class="lobby-code-box" id="lobby-code-display">----</div>
+        <div class="lobby-share-actions">
+          <button class="primary-action-btn copy-btn" id="copy-link-btn" type="button">
+            📋 Copiar Link da Sala
+          </button>
+          <a class="secondary-action-btn wa-btn" id="whatsapp-share-btn" href="#" target="_blank" rel="noopener">
+            💬 Enviar no WhatsApp
+          </a>
+        </div>
+        <button class="text-link-btn danger-link" id="cancel-room-btn" type="button">Cancelar sala</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Start / Pick Secret Modal -->
   <div class="modal-backdrop hidden" id="start-modal" role="dialog" aria-modal="true" aria-labelledby="start-modal-title">
     <div class="modal-card modal-start">
       <div class="modal-header">
-        <h2 id="start-modal-title">Nova Partida!</h2>
+        <h2 id="start-modal-title">Escolha Sua Pessoa!</h2>
         <button class="modal-close-btn" id="close-start-modal" type="button" aria-label="Fechar">✕</button>
       </div>
-      <p class="modal-subtitle">
-        Escolha o modo e quem vai ser a <strong>sua pessoa secreta</strong> (aquela que o outro jogador precisa adivinhar):
+
+      <div class="ready-status-bar hidden" id="ready-status-bar">
+        <span id="my-ready-chip" class="ready-chip">Você: Escolhendo...</span>
+        <span id="opp-ready-chip" class="ready-chip">Outro: Escolhendo...</span>
+      </div>
+
+      <p class="modal-subtitle" id="start-modal-subtitle">
+        Escolha quem vai ser a <strong>sua pessoa secreta</strong> (aquela que o outro jogador precisa adivinhar):
       </p>
 
       <div class="mode-selector" role="group" aria-label="Modo de jogo">
         <button class="mode-pill active" id="modal-mode-zoado" type="button">🤡 Modo Zoado</button>
         <button class="mode-pill" id="modal-mode-classic" type="button">🧑 Clássico</button>
       </div>
+
+      <p class="mode-lock-note hidden" id="mode-lock-note"></p>
 
       <div class="start-actions">
         <button class="primary-action-btn random-start-btn" id="start-random-btn" type="button">
@@ -119,7 +205,8 @@
       </div>
 
       <div class="modal-footer-links">
-        <button class="text-link-btn" id="reset-board-only-btn" type="button">Só levantar todas as cartas</button>
+        <button class="text-link-btn" id="reset-board-only-btn" type="button">Levantar todas</button>
+        <button class="text-link-btn" id="open-lobby-from-start-btn" type="button">🌐 Trocar sala</button>
         <button class="text-link-btn danger-link" id="reset-score-btn" type="button">Zerar placar</button>
       </div>
     </div>
@@ -142,13 +229,13 @@
       </div>
 
       <div class="guess-reveal hidden" id="guess-reveal-view">
-        <p class="reveal-banner">EU CHUTO:</p>
+        <p class="reveal-banner" id="reveal-banner">EU CHUTO:</p>
         <div class="reveal-card">
-          <img id="reveal-img" src="assets/people/01.jpg" alt="" />
-          <div class="reveal-name" id="reveal-name">Pedro</div>
+          <img id="reveal-img" src="assets/zoado/01.jpg" alt="" />
+          <div class="reveal-name" id="reveal-name">Bolsonaro</div>
         </div>
-        <p class="reveal-prompt">Mostre para o outro jogador e pergunte se você acertou!</p>
-        <div class="reveal-actions">
+        <p class="reveal-prompt" id="reveal-prompt">Mostre para o outro jogador e pergunte se você acertou!</p>
+        <div class="reveal-actions" id="reveal-offline-actions">
           <button class="primary-action-btn win-btn" id="guess-win-btn" type="button">
             Acertei! 🎉
           </button>
@@ -156,8 +243,45 @@
             Errei 😅
           </button>
         </div>
+        <div class="reveal-actions hidden" id="reveal-online-actions">
+          <button class="primary-action-btn win-btn" id="confirm-online-guess-btn" type="button">
+            Confirmar Chute! 🎯
+          </button>
+          <button class="secondary-action-btn" id="cancel-online-guess-btn" type="button">
+            Cancelar
+          </button>
+        </div>
         <button class="text-link-btn" id="guess-back-btn" type="button">← Escolher outra pessoa</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Online Match Result Modal -->
+  <div class="modal-backdrop hidden" id="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
+    <div class="modal-card modal-result">
+      <div class="modal-header">
+        <h2 id="result-title">🎉 Você Acertou!</h2>
+      </div>
+      <p class="modal-subtitle" id="result-subtitle"></p>
+
+      <div class="result-compare">
+        <div class="result-person">
+          <span class="result-label">Sua pessoa</span>
+          <img id="result-my-img" src="assets/zoado/01.jpg" alt="" />
+          <strong id="result-my-name">-</strong>
+        </div>
+        <div class="result-person">
+          <span class="result-label">Pessoa do outro</span>
+          <img id="result-opp-img" src="assets/zoado/02.jpg" alt="" />
+          <strong id="result-opp-name">-</strong>
+        </div>
+      </div>
+
+      <div class="result-score-pill" id="result-score-pill">Você 0 × 0 Outro</div>
+
+      <button class="primary-action-btn" id="rematch-btn" type="button">
+        🔄 Nova Rodada
+      </button>
     </div>
   </div>
 
@@ -169,8 +293,8 @@
         <button class="modal-close-btn" id="close-zoom-modal" type="button" aria-label="Fechar">✕</button>
       </div>
       <div class="zoom-card-wrap" id="zoom-card-wrap">
-        <img id="zoom-img" src="assets/people/01.jpg" alt="" />
-        <div class="zoom-name" id="zoom-name">Pedro</div>
+        <img id="zoom-img" src="assets/zoado/01.jpg" alt="" />
+        <div class="zoom-name" id="zoom-name">Bolsonaro</div>
       </div>
       <div class="zoom-actions">
         <button class="primary-action-btn" id="zoom-hide-btn" type="button">🙈 Ocultar no rodapé</button>
@@ -182,6 +306,7 @@
   <!-- Toast notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

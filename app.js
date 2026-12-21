@@ -1,6 +1,7 @@
-/* Cara a Cara Online — Game Logic */
+/* Cara a Cara Online — Real-time 2-Player Multiplayer (PeerJS) + Offline Mode */
 
 const STORAGE_KEY = "cara_a_cara_online_v2";
+const PEER_PREFIX = "caraacara-br-w186542-";
 
 const CLASSIC_CHARACTERS = [
   { id: 1, name: "Luzia", img: "assets/people/01.jpg" },
@@ -70,6 +71,25 @@ let guessShowAll = false;
 let currentGuessId = null;
 let toastTimer = null;
 
+// Online multiplayer state
+const net = {
+  online: false,
+  role: null, // "host" | "guest"
+  roomCode: null,
+  peer: null,
+  conn: null,
+  connected: false,
+  phase: "lobby", // "lobby" | "picking" | "playing" | "finished"
+  myReady: false,
+  oppReady: false,
+  turn: "host",
+  oppStanding: 24,
+  myScore: 0,
+  oppScore: 0,
+  modeLockedBy: null, // "me" | "opp" | null
+  waitingForGuessResult: false,
+};
+
 // DOM elements
 const boardGrid = document.getElementById("board-grid");
 const remainingBadge = document.getElementById("remaining-badge");
@@ -82,8 +102,11 @@ const newGameBtn = document.getElementById("new-game-btn");
 const modeToggleBtn = document.getElementById("mode-toggle-btn");
 const modeToggleIcon = document.getElementById("mode-toggle-icon");
 const modeToggleLabel = document.getElementById("mode-toggle-label");
-const modalModeZoado = document.getElementById("modal-mode-zoado");
-const modalModeClassic = document.getElementById("modal-mode-classic");
+
+const turnBanner = document.getElementById("turn-banner");
+const turnLabel = document.getElementById("turn-label");
+const oppStandingBadge = document.getElementById("opp-standing-badge");
+const bannerRoomChip = document.getElementById("banner-room-chip");
 
 const secretSlot = document.getElementById("secret-slot");
 const secretPreviewBtn = document.getElementById("secret-preview-btn");
@@ -93,17 +116,47 @@ const toggleHideBtn = document.getElementById("toggle-hide-btn");
 const toggleHideIcon = document.getElementById("toggle-hide-icon");
 const toggleHideText = document.getElementById("toggle-hide-text");
 const quickRandomBtn = document.getElementById("quick-random-btn");
+const passTurnBtn = document.getElementById("pass-turn-btn");
 const openGuessBtn = document.getElementById("open-guess-btn");
 
+// Lobby modal
+const lobbyModal = document.getElementById("lobby-modal");
+const closeLobbyModalBtn = document.getElementById("close-lobby-modal");
+const lobbyModeZoado = document.getElementById("lobby-mode-zoado");
+const lobbyModeClassic = document.getElementById("lobby-mode-classic");
+const lobbyInitialView = document.getElementById("lobby-initial-view");
+const lobbyWaitingView = document.getElementById("lobby-waiting-view");
+const lobbyWaitingStatus = document.getElementById("lobby-waiting-status");
+const createRoomBtn = document.getElementById("create-room-btn");
+const joinRoomForm = document.getElementById("join-room-form");
+const roomCodeInput = document.getElementById("room-code-input");
+const joinRoomBtn = document.getElementById("join-room-btn");
+const lobbyError = document.getElementById("lobby-error");
+const playOfflineBtn = document.getElementById("play-offline-btn");
+const lobbyCodeDisplay = document.getElementById("lobby-code-display");
+const copyLinkBtn = document.getElementById("copy-link-btn");
+const whatsappShareBtn = document.getElementById("whatsapp-share-btn");
+const cancelRoomBtn = document.getElementById("cancel-room-btn");
+
+// Start / pick secret modal
 const startModal = document.getElementById("start-modal");
 const closeStartModalBtn = document.getElementById("close-start-modal");
+const readyStatusBar = document.getElementById("ready-status-bar");
+const myReadyChip = document.getElementById("my-ready-chip");
+const oppReadyChip = document.getElementById("opp-ready-chip");
+const startModalSubtitle = document.getElementById("start-modal-subtitle");
+const modalModeZoado = document.getElementById("modal-mode-zoado");
+const modalModeClassic = document.getElementById("modal-mode-classic");
+const modeLockNote = document.getElementById("mode-lock-note");
 const startRandomBtn = document.getElementById("start-random-btn");
 const startManualBtn = document.getElementById("start-manual-btn");
 const manualPicker = document.getElementById("manual-picker");
 const manualGrid = document.getElementById("manual-grid");
 const resetBoardOnlyBtn = document.getElementById("reset-board-only-btn");
+const openLobbyFromStartBtn = document.getElementById("open-lobby-from-start-btn");
 const resetScoreBtn = document.getElementById("reset-score-btn");
 
+// Guess modal
 const guessModal = document.getElementById("guess-modal");
 const closeGuessModalBtn = document.getElementById("close-guess-modal");
 const guessListView = document.getElementById("guess-list-view");
@@ -111,12 +164,30 @@ const guessSubtitle = document.getElementById("guess-subtitle");
 const guessToggleAllBtn = document.getElementById("guess-toggle-all-btn");
 const guessGrid = document.getElementById("guess-grid");
 const guessRevealView = document.getElementById("guess-reveal-view");
+const revealBanner = document.getElementById("reveal-banner");
 const revealImg = document.getElementById("reveal-img");
 const revealName = document.getElementById("reveal-name");
+const revealPrompt = document.getElementById("reveal-prompt");
+const revealOfflineActions = document.getElementById("reveal-offline-actions");
+const revealOnlineActions = document.getElementById("reveal-online-actions");
 const guessWinBtn = document.getElementById("guess-win-btn");
 const guessMissBtn = document.getElementById("guess-miss-btn");
+const confirmOnlineGuessBtn = document.getElementById("confirm-online-guess-btn");
+const cancelOnlineGuessBtn = document.getElementById("cancel-online-guess-btn");
 const guessBackBtn = document.getElementById("guess-back-btn");
 
+// Result modal
+const resultModal = document.getElementById("result-modal");
+const resultTitle = document.getElementById("result-title");
+const resultSubtitle = document.getElementById("result-subtitle");
+const resultMyImg = document.getElementById("result-my-img");
+const resultMyName = document.getElementById("result-my-name");
+const resultOppImg = document.getElementById("result-opp-img");
+const resultOppName = document.getElementById("result-opp-name");
+const resultScorePill = document.getElementById("result-score-pill");
+const rematchBtn = document.getElementById("rematch-btn");
+
+// Secret zoom modal
 const secretZoomModal = document.getElementById("secret-zoom-modal");
 const closeZoomModalBtn = document.getElementById("close-zoom-modal");
 const zoomImg = document.getElementById("zoom-img");
@@ -126,6 +197,7 @@ const zoomRandomBtn = document.getElementById("zoom-random-btn");
 
 const toastEl = document.getElementById("toast");
 
+/* ---------- Helpers & Storage ---------- */
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -144,10 +216,6 @@ function loadState() {
   }
 }
 
-function getActiveCharacters() {
-  return state.mode === "classic" ? CLASSIC_CHARACTERS : ZOADO_CHARACTERS;
-}
-
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -156,44 +224,55 @@ function saveState() {
   }
 }
 
+function getActiveCharacters() {
+  return state.mode === "classic" ? CLASSIC_CHARACTERS : ZOADO_CHARACTERS;
+}
+
 function getCharacter(id) {
   return getActiveCharacters().find((c) => c.id === id) || null;
 }
 
-function updateModeUI() {
-  const isZoado = state.mode === "zoado";
-  modeToggleIcon.textContent = isZoado ? "🤡" : "🧑";
-  modeToggleLabel.textContent = isZoado ? "Zoado" : "Clássico";
-  modalModeZoado.classList.toggle("active", isZoado);
-  modalModeClassic.classList.toggle("active", !isZoado);
+function isMyTurn() {
+  return !net.online || (net.phase === "playing" && net.turn === net.role);
 }
 
-function setMode(newMode) {
-  if (newMode !== "zoado" && newMode !== "classic") return;
-  if (state.mode === newMode) {
-    updateModeUI();
-    return;
+function generateRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
   }
-  state.mode = newMode;
-  state.flipped = [];
-  state.secretId = null;
-  state.secretHidden = false;
-  saveState();
-  updateModeUI();
-  renderBoard();
-  renderManualGrid();
-  showToast(newMode === "zoado" ? "Modo Zoado ativado! 🤡" : "Modo Clássico ativado! 🧑");
+  return code;
 }
 
-function showToast(msg) {
+function getShareUrl(code) {
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("sala", code);
+  return url.toString();
+}
+
+function showToast(msg, duration = 2600) {
   toastEl.textContent = msg;
   toastEl.classList.remove("hidden");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.classList.add("hidden");
-  }, 2200);
+  }, duration);
 }
 
+function showLobbyError(msg) {
+  if (!msg) {
+    lobbyError.classList.add("hidden");
+    lobbyError.textContent = "";
+    return;
+  }
+  lobbyError.textContent = msg;
+  lobbyError.classList.remove("hidden");
+}
+
+/* ---------- Theme & Mode ---------- */
 function applyTheme() {
   const isBlue = state.theme === "blue";
   document.body.classList.toggle("theme-blue", isBlue);
@@ -210,6 +289,77 @@ function toggleTheme() {
   applyTheme();
 }
 
+function updateModeUI() {
+  const isZoado = state.mode === "zoado";
+  modeToggleIcon.textContent = isZoado ? "🤡" : "🧑";
+  modeToggleLabel.textContent = isZoado ? "Zoado" : "Clássico";
+
+  [modalModeZoado, lobbyModeZoado].forEach((b) => b.classList.toggle("active", isZoado));
+  [modalModeClassic, lobbyModeClassic].forEach((b) => b.classList.toggle("active", !isZoado));
+
+  const lockedOnline = net.online && (net.phase === "playing" || net.myReady || net.modeLockedBy === "opp");
+  [modalModeZoado, modalModeClassic].forEach((b) => {
+    b.disabled = lockedOnline;
+  });
+  modeToggleBtn.disabled = net.online && net.phase === "playing";
+
+  if (net.online && net.modeLockedBy === "opp") {
+    modeLockNote.textContent = `Modo definido pelo outro jogador (${isZoado ? "Zoado 🤡" : "Clássico 🧑"}).`;
+    modeLockNote.classList.remove("hidden");
+  } else if (net.online && net.modeLockedBy === "me" && net.phase === "picking") {
+    modeLockNote.textContent = "Você definiu o modo desta partida para os dois.";
+    modeLockNote.classList.remove("hidden");
+  } else {
+    modeLockNote.classList.add("hidden");
+  }
+}
+
+function setMode(newMode, { fromRemote = false } = {}) {
+  if (newMode !== "zoado" && newMode !== "classic") return;
+
+  if (!fromRemote && net.online) {
+    if (net.phase === "playing") {
+      showToast("Termine a rodada para trocar o modo!");
+      return;
+    }
+    if (net.modeLockedBy === "opp") {
+      showToast("O modo já foi definido pelo outro jogador!");
+      return;
+    }
+    net.modeLockedBy = "me";
+    sendMsg({ type: "sync_mode", mode: newMode });
+  }
+
+  const changed = state.mode !== newMode;
+  state.mode = newMode;
+
+  if (changed) {
+    state.flipped = [];
+    state.secretId = null;
+    state.secretHidden = false;
+    if (net.online) {
+      net.myReady = false;
+      net.oppReady = false;
+      net.oppStanding = getActiveCharacters().length;
+    }
+  }
+
+  saveState();
+  updateModeUI();
+  renderBoard();
+  renderManualGrid();
+  updateReadyUI();
+
+  if (changed) {
+    if (fromRemote) {
+      showToast(`Modo definido: ${newMode === "zoado" ? "Zoado 🤡" : "Clássico 🧑"}`);
+    } else {
+      showToast(newMode === "zoado" ? "Modo Zoado ativado! 🤡" : "Modo Clássico ativado! 🧑");
+    }
+  }
+}
+
+/* ---------- Board & HUD ---------- */
 function renderBoard() {
   boardGrid.innerHTML = "";
   const flippedSet = new Set(state.flipped);
@@ -251,7 +401,16 @@ function updateHUD() {
   const chars = getActiveCharacters();
   const standing = chars.length - state.flipped.length;
   remainingBadge.textContent = `${standing}/${chars.length}`;
-  scoreValue.textContent = String(state.score);
+
+  if (net.online) {
+    scoreValue.textContent = `${net.myScore}×${net.oppScore}`;
+    scoreBtn.title = "Placar: Você × Outro";
+    newGameBtn.textContent = "Sala";
+  } else {
+    scoreValue.textContent = `⭐ ${state.score}`;
+    scoreBtn.title = "Toque para +1 ponto";
+    newGameBtn.textContent = "Sala / Nova";
+  }
 
   const secret = getCharacter(state.secretId);
   if (secret) {
@@ -267,6 +426,62 @@ function updateHUD() {
     secretSlot.classList.add("is-hidden");
     toggleHideIcon.textContent = "👁️";
     toggleHideText.textContent = "Escolher";
+  }
+
+  // Turn banner & online buttons
+  if (net.online && net.connected) {
+    turnBanner.classList.remove("hidden");
+    bannerRoomChip.textContent = net.roomCode || "----";
+    oppStandingBadge.textContent = `Outro: ${net.oppStanding}/${chars.length}`;
+
+    const myTurn = net.phase === "playing" && net.turn === net.role;
+    turnBanner.classList.toggle("is-my-turn", myTurn);
+
+    if (net.phase === "picking") {
+      turnLabel.textContent = "🎭 Escolhendo pessoas...";
+    } else if (net.phase === "finished") {
+      turnLabel.textContent = "🏁 Rodada encerrada!";
+    } else if (net.waitingForGuessResult) {
+      turnLabel.textContent = "⏳ Checando chute...";
+    } else if (myTurn) {
+      turnLabel.textContent = "🟢 SUA VEZ!";
+    } else {
+      turnLabel.textContent = "⏳ VEZ DO OUTRO";
+    }
+
+    passTurnBtn.classList.remove("hidden");
+    passTurnBtn.disabled = !myTurn || net.waitingForGuessResult;
+    openGuessBtn.disabled = !myTurn || net.waitingForGuessResult;
+    quickRandomBtn.disabled = net.phase === "playing";
+  } else {
+    turnBanner.classList.add("hidden");
+    passTurnBtn.classList.add("hidden");
+    openGuessBtn.disabled = false;
+    quickRandomBtn.disabled = false;
+  }
+
+  updateModeUI();
+  updateReadyUI();
+}
+
+function updateReadyUI() {
+  if (!net.online) {
+    readyStatusBar.classList.add("hidden");
+    startModalSubtitle.innerHTML =
+      "Escolha quem vai ser a <strong>sua pessoa secreta</strong> (aquela que o outro jogador precisa adivinhar):";
+    return;
+  }
+  readyStatusBar.classList.remove("hidden");
+  myReadyChip.textContent = net.myReady ? "Você: Pronto ✅" : "Você: Escolhendo...";
+  myReadyChip.classList.toggle("is-ready", net.myReady);
+  oppReadyChip.textContent = net.oppReady ? "Outro: Pronto ✅" : "Outro: Escolhendo...";
+  oppReadyChip.classList.toggle("is-ready", net.oppReady);
+
+  if (net.myReady && !net.oppReady) {
+    startModalSubtitle.textContent = "Aguardando o outro jogador escolher a pessoa dele...";
+  } else {
+    startModalSubtitle.innerHTML =
+      "Escolha a <strong>sua pessoa secreta</strong>. Assim que os dois escolherem, começa automaticamente!";
   }
 }
 
@@ -293,6 +508,10 @@ function toggleCard(id) {
   }
   const standing = chars.length - state.flipped.length;
   remainingBadge.textContent = `${standing}/${chars.length}`;
+
+  if (net.online && net.connected) {
+    sendMsg({ type: "standing", count: standing });
+  }
 }
 
 function renderManualGrid() {
@@ -306,18 +525,71 @@ function renderManualGrid() {
       <span>${char.name}</span>
     `;
     btn.addEventListener("click", () => {
-      selectSecret(char.id, { resetFlipped: true });
-      startModal.classList.add("hidden");
-      showToast(`Sua pessoa secreta é ${char.name}!`);
+      confirmSecretChoice(char.id, { resetFlipped: true });
     });
     manualGrid.appendChild(btn);
   });
 }
 
+function confirmSecretChoice(id, { resetFlipped = false } = {}) {
+  selectSecret(id, { resetFlipped });
+  const char = getCharacter(id);
+
+  if (net.online && net.connected) {
+    net.myReady = true;
+    sendMsg({ type: "ready", ready: true });
+    sendMsg({ type: "standing", count: getActiveCharacters().length - state.flipped.length });
+    updateHUD();
+    showToast(`Você escolheu ${char ? char.name : ""}!`);
+
+    // Stay open showing waiting status until both are ready
+    checkBothReadyAndStart();
+  } else {
+    startModal.classList.add("hidden");
+    showToast(`Sua pessoa secreta é ${char ? char.name : ""}!`);
+  }
+}
+
+function checkBothReadyAndStart() {
+  if (!net.online || !net.connected) return;
+  if (net.phase !== "picking") return;
+  if (net.myReady && net.oppReady && net.role === "host") {
+    const firstTurn = Math.random() < 0.5 ? "host" : "guest";
+    sendMsg({ type: "start_match", firstTurn });
+    beginOnlineMatch(firstTurn);
+  }
+}
+
+function beginOnlineMatch(firstTurn) {
+  net.phase = "playing";
+  net.turn = firstTurn;
+  net.waitingForGuessResult = false;
+  startModal.classList.add("hidden");
+  resultModal.classList.add("hidden");
+  lobbyModal.classList.add("hidden");
+  updateHUD();
+  if (firstTurn === net.role) {
+    showToast("🎮 Começou! É a SUA VEZ!", 3200);
+  } else {
+    showToast("🎮 Começou! Vez do outro jogador.", 3200);
+  }
+}
+
 function openStartModal() {
   manualPicker.classList.add("hidden");
+  updateModeUI();
+  updateReadyUI();
   renderManualGrid();
   startModal.classList.remove("hidden");
+}
+
+function openLobbyModal() {
+  showLobbyError("");
+  closeLobbyModalBtn.classList.toggle("hidden", !net.connected && lobbyModal.dataset.allowClose !== "1");
+  lobbyInitialView.classList.remove("hidden");
+  lobbyWaitingView.classList.add("hidden");
+  updateModeUI();
+  lobbyModal.classList.remove("hidden");
 }
 
 function pickRandomSecret({ resetFlipped = false } = {}) {
@@ -346,6 +618,9 @@ function resetBoard() {
   state.flipped = [];
   saveState();
   renderBoard();
+  if (net.online && net.connected) {
+    sendMsg({ type: "standing", count: getActiveCharacters().length });
+  }
   showToast("Todas as cartas levantadas!");
 }
 
@@ -368,10 +643,16 @@ function openSecretZoom() {
   zoomImg.src = secret.img;
   zoomImg.alt = secret.name;
   zoomName.textContent = secret.name;
+  zoomRandomBtn.classList.toggle("hidden", net.online && net.phase === "playing");
   secretZoomModal.classList.remove("hidden");
 }
 
+/* ---------- Guess Flow ---------- */
 function openGuessModal() {
+  if (net.online && !isMyTurn()) {
+    showToast("Espere a sua vez para chutar!");
+    return;
+  }
   guessShowAll = false;
   currentGuessId = null;
   guessRevealView.classList.add("hidden");
@@ -383,9 +664,7 @@ function openGuessModal() {
 function renderGuessGrid() {
   const chars = getActiveCharacters();
   const flippedSet = new Set(state.flipped);
-  const candidates = guessShowAll
-    ? chars
-    : chars.filter((c) => !flippedSet.has(c.id));
+  const candidates = guessShowAll ? chars : chars.filter((c) => !flippedSet.has(c.id));
 
   const list = candidates.length > 0 ? candidates : chars;
   guessToggleAllBtn.textContent = guessShowAll ? "Só de pé" : "Ver todas (24)";
@@ -419,8 +698,371 @@ function confirmGuess(id) {
   revealImg.src = char.img;
   revealImg.alt = char.name;
   revealName.textContent = char.name;
+
+  if (net.online && net.connected) {
+    revealBanner.textContent = "CONFIRMAR CHUTE:";
+    revealPrompt.textContent = "O jogo vai checar automaticamente com a pessoa secreta do outro!";
+    revealOfflineActions.classList.add("hidden");
+    revealOnlineActions.classList.remove("hidden");
+  } else {
+    revealBanner.textContent = "EU CHUTO:";
+    revealPrompt.textContent = "Mostre para o outro jogador e pergunte se você acertou!";
+    revealOfflineActions.classList.remove("hidden");
+    revealOnlineActions.classList.add("hidden");
+  }
+
   guessListView.classList.add("hidden");
   guessRevealView.classList.remove("hidden");
+}
+
+function showResultModal({ iWon, guessedId, oppSecretId }) {
+  const myChar = getCharacter(state.secretId) || getActiveCharacters()[0];
+  const oppChar = getCharacter(oppSecretId) || getCharacter(guessedId) || getActiveCharacters()[0];
+
+  resultTitle.textContent = iWon ? "🎉 VOCÊ ACERTOU!" : "😅 O OUTRO ACERTOU!";
+  resultSubtitle.textContent = iWon
+    ? `Você adivinhou: ${oppChar.name}!`
+    : `Acertaram a sua pessoa (${myChar.name})!`;
+
+  resultMyImg.src = myChar.img;
+  resultMyImg.alt = myChar.name;
+  resultMyName.textContent = myChar.name;
+  resultOppImg.src = oppChar.img;
+  resultOppImg.alt = oppChar.name;
+  resultOppName.textContent = oppChar.name;
+  resultScorePill.textContent = `Você ${net.myScore} × ${net.oppScore} Outro`;
+
+  guessModal.classList.add("hidden");
+  secretZoomModal.classList.add("hidden");
+  resultModal.classList.remove("hidden");
+
+  if (iWon) fireConfetti();
+}
+
+/* ---------- PeerJS Networking ---------- */
+function destroyPeer() {
+  if (net.conn) {
+    try {
+      net.conn.close();
+    } catch {}
+    net.conn = null;
+  }
+  if (net.peer) {
+    try {
+      net.peer.destroy();
+    } catch {}
+    net.peer = null;
+  }
+  net.online = false;
+  net.connected = false;
+  net.role = null;
+  net.roomCode = null;
+  net.phase = "lobby";
+  net.myReady = false;
+  net.oppReady = false;
+  net.modeLockedBy = null;
+  net.waitingForGuessResult = false;
+}
+
+function sendMsg(payload) {
+  if (net.conn && net.conn.open) {
+    try {
+      net.conn.send(payload);
+    } catch (e) {
+      console.warn("sendMsg error:", e);
+    }
+  }
+}
+
+function setupConnection(conn) {
+  net.conn = conn;
+
+  conn.on("open", () => {
+    net.connected = true;
+    net.online = true;
+    net.phase = "picking";
+    net.myReady = false;
+    net.oppReady = false;
+    net.oppStanding = getActiveCharacters().length;
+    net.waitingForGuessResult = false;
+
+    state.flipped = [];
+    state.secretId = null;
+    state.secretHidden = false;
+    saveState();
+
+    // Host immediately broadcasts mode so both match right away
+    if (net.role === "host") {
+      net.modeLockedBy = "me";
+      sendMsg({ type: "sync_mode", mode: state.mode });
+    }
+
+    lobbyModal.classList.add("hidden");
+    renderBoard();
+    openStartModal();
+    showToast("🔗 Conectado! Escolha sua pessoa secreta.");
+  });
+
+  conn.on("data", handleRemoteMsg);
+
+  conn.on("close", () => {
+    if (!net.connected) return;
+    net.connected = false;
+    showToast("Outro jogador desconectou 😢", 4000);
+    updateHUD();
+  });
+
+  conn.on("error", (err) => {
+    console.warn("Peer conn error:", err);
+    showToast("Erro na conexão com a sala.");
+  });
+}
+
+function handleRemoteMsg(msg) {
+  if (!msg || typeof msg !== "object") return;
+
+  switch (msg.type) {
+    case "sync_mode": {
+      if (msg.mode === "zoado" || msg.mode === "classic") {
+        net.modeLockedBy = "opp";
+        setMode(msg.mode, { fromRemote: true });
+      }
+      break;
+    }
+    case "ready": {
+      net.oppReady = Boolean(msg.ready);
+      updateHUD();
+      if (net.oppReady && !net.myReady) {
+        showToast("O outro jogador já escolheu! Sua vez.");
+      }
+      checkBothReadyAndStart();
+      break;
+    }
+    case "start_match": {
+      beginOnlineMatch(msg.firstTurn === "guest" ? "guest" : "host");
+      break;
+    }
+    case "standing": {
+      if (Number.isInteger(msg.count)) {
+        net.oppStanding = Math.max(0, Math.min(getActiveCharacters().length, msg.count));
+        updateHUD();
+      }
+      break;
+    }
+    case "pass_turn": {
+      net.turn = net.role;
+      updateHUD();
+      showToast("🟢 O outro passou a vez! SUA VEZ!");
+      break;
+    }
+    case "guess": {
+      const guessedId = msg.guessedId;
+      const guessedChar = getCharacter(guessedId);
+      const correct = guessedId === state.secretId;
+
+      sendMsg({
+        type: "guess_result",
+        guessedId,
+        correct,
+        targetSecretId: state.secretId,
+        guesserSecretId: null,
+      });
+
+      if (correct) {
+        net.oppScore += 1;
+        net.phase = "finished";
+        updateHUD();
+        // Ask winner to reveal their own secret too (handled by guess_result echo below)
+      } else {
+        net.turn = net.role;
+        updateHUD();
+        showToast(
+          `😅 O outro chutou ${guessedChar ? guessedChar.name : "?"} e ERROU! SUA VEZ!`,
+          3400
+        );
+      }
+      break;
+    }
+    case "guess_result": {
+      net.waitingForGuessResult = false;
+      const guessedChar = getCharacter(msg.guessedId);
+
+      if (msg.correct) {
+        net.myScore += 1;
+        net.phase = "finished";
+        // Share my secret back so the other phone can show both cards
+        sendMsg({
+          type: "reveal_win",
+          winnerRole: net.role,
+          winnerSecretId: state.secretId,
+          loserSecretId: msg.targetSecretId,
+          guessedId: msg.guessedId,
+        });
+        updateHUD();
+        showResultModal({
+          iWon: true,
+          guessedId: msg.guessedId,
+          oppSecretId: msg.targetSecretId,
+        });
+      } else {
+        guessModal.classList.add("hidden");
+        // Auto-flip down the wrongly guessed card if still standing
+        if (!state.flipped.includes(msg.guessedId)) {
+          toggleCard(msg.guessedId);
+        }
+        net.turn = net.role === "host" ? "guest" : "host";
+        updateHUD();
+        showToast(`❌ Não era ${guessedChar ? guessedChar.name : "?"}! Passou a vez.`, 3200);
+      }
+      break;
+    }
+    case "reveal_win": {
+      showResultModal({
+        iWon: false,
+        guessedId: msg.guessedId,
+        oppSecretId: msg.winnerSecretId,
+      });
+      break;
+    }
+    case "rematch": {
+      startOnlineRematch({ fromRemote: true });
+      break;
+    }
+  }
+}
+
+function startOnlineRematch({ fromRemote = false } = {}) {
+  state.flipped = [];
+  state.secretId = null;
+  state.secretHidden = false;
+  saveState();
+
+  net.phase = "picking";
+  net.myReady = false;
+  net.oppReady = false;
+  net.modeLockedBy = null;
+  net.oppStanding = getActiveCharacters().length;
+  net.waitingForGuessResult = false;
+
+  resultModal.classList.add("hidden");
+  guessModal.classList.add("hidden");
+  renderBoard();
+  openStartModal();
+
+  if (!fromRemote) {
+    sendMsg({ type: "rematch" });
+  } else {
+    showToast("🔄 Nova rodada iniciada!");
+  }
+}
+
+function createRoom() {
+  if (typeof Peer === "undefined") {
+    showLobbyError("Sem internet ou PeerJS não carregou. Recarregue a página.");
+    return;
+  }
+  showLobbyError("");
+  destroyPeer();
+
+  const code = generateRoomCode();
+  const peerId = PEER_PREFIX + code;
+
+  net.role = "host";
+  net.roomCode = code;
+  net.online = true;
+  net.phase = "lobby";
+  net.modeLockedBy = "me";
+
+  lobbyInitialView.classList.add("hidden");
+  lobbyWaitingView.classList.remove("hidden");
+  lobbyCodeDisplay.textContent = code;
+  lobbyWaitingStatus.textContent = "Criando sala...";
+
+  const shareUrl = getShareUrl(code);
+  const waText = encodeURIComponent(`Vem jogar Cara a Cara Online comigo! 🎮\nSala: ${code}\n${shareUrl}`);
+  whatsappShareBtn.href = `https://wa.me/?text=${waText}`;
+
+  const peer = new Peer(peerId);
+  net.peer = peer;
+
+  peer.on("open", () => {
+    lobbyWaitingStatus.textContent = "Aguardando outro jogador entrar...";
+  });
+
+  peer.on("connection", (conn) => {
+    if (net.conn && net.conn.open) {
+      conn.close();
+      return;
+    }
+    setupConnection(conn);
+  });
+
+  peer.on("error", (err) => {
+    console.warn("Host peer error:", err);
+    if (err.type === "unavailable-id") {
+      createRoom();
+      return;
+    }
+    lobbyWaitingStatus.textContent = "Erro ao criar sala.";
+    showLobbyError(`Erro ao conectar (${err.type || "rede"}). Tente novamente.`);
+    lobbyInitialView.classList.remove("hidden");
+    lobbyWaitingView.classList.add("hidden");
+    destroyPeer();
+  });
+}
+
+function joinRoom(rawCode) {
+  const code = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length < 3) {
+    showLobbyError("Digite o código da sala (ex: K7M2).");
+    return;
+  }
+  if (typeof Peer === "undefined") {
+    showLobbyError("Sem internet ou PeerJS não carregou. Recarregue a página.");
+    return;
+  }
+
+  showLobbyError("");
+  destroyPeer();
+
+  net.role = "guest";
+  net.roomCode = code;
+  net.online = true;
+  net.phase = "lobby";
+
+  lobbyInitialView.classList.add("hidden");
+  lobbyWaitingView.classList.remove("hidden");
+  lobbyCodeDisplay.textContent = code;
+  lobbyWaitingStatus.textContent = "Entrando na sala...";
+
+  const peer = new Peer();
+  net.peer = peer;
+
+  peer.on("open", () => {
+    const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+    setupConnection(conn);
+
+    setTimeout(() => {
+      if (!net.connected && net.peer === peer) {
+        showLobbyError("Sala não encontrada ou demorou demais. Confira o código!");
+        lobbyInitialView.classList.remove("hidden");
+        lobbyWaitingView.classList.add("hidden");
+        destroyPeer();
+      }
+    }, 10000);
+  });
+
+  peer.on("error", (err) => {
+    console.warn("Guest peer error:", err);
+    showLobbyError(
+      err.type === "peer-unavailable"
+        ? "Sala não encontrada! Confira o código e se o outro jogador abriu a sala."
+        : `Erro ao entrar (${err.type || "rede"}).`
+    );
+    lobbyInitialView.classList.remove("hidden");
+    lobbyWaitingView.classList.add("hidden");
+    destroyPeer();
+  });
 }
 
 /* ---------- Confetti Celebration ---------- */
@@ -432,7 +1074,7 @@ function fireConfetti() {
   canvas.height = window.innerHeight;
 
   const colors = ["#facc15", "#ef4444", "#3b82f6", "#22c55e", "#f97316", "#ffffff"];
-  const pieces = Array.from({ length: 110 }, () => ({
+  const pieces = Array.from({ length: 120 }, () => ({
     x: canvas.width * 0.5 + (Math.random() - 0.5) * 140,
     y: canvas.height * 0.52,
     vx: (Math.random() - 0.5) * 14,
@@ -462,7 +1104,7 @@ function fireConfetti() {
       ctx.restore();
     });
     frame++;
-    if (alive && frame < 150) {
+    if (alive && frame < 155) {
       requestAnimationFrame(step);
     } else {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -477,43 +1119,104 @@ themeToggleBtn.addEventListener("click", toggleTheme);
 modeToggleBtn.addEventListener("click", () => {
   const next = state.mode === "zoado" ? "classic" : "zoado";
   setMode(next);
-  openStartModal();
+  if (!net.online) openStartModal();
 });
 
-modalModeZoado.addEventListener("click", () => setMode("zoado"));
-modalModeClassic.addEventListener("click", () => setMode("classic"));
+[modalModeZoado, lobbyModeZoado].forEach((btn) =>
+  btn.addEventListener("click", () => setMode("zoado"))
+);
+[modalModeClassic, lobbyModeClassic].forEach((btn) =>
+  btn.addEventListener("click", () => setMode("classic"))
+);
 
 scoreBtn.addEventListener("click", () => {
+  if (net.online) {
+    showToast(`Placar: Você ${net.myScore} × ${net.oppScore} Outro`);
+    return;
+  }
   state.score += 1;
   saveState();
   updateHUD();
   showToast(`Placar: ${state.score} ⭐`);
 });
 
-newGameBtn.addEventListener("click", openStartModal);
-closeStartModalBtn.addEventListener("click", () => startModal.classList.add("hidden"));
-
-startRandomBtn.addEventListener("click", () => {
-  pickRandomSecret({ resetFlipped: true });
-  startModal.classList.add("hidden");
+newGameBtn.addEventListener("click", () => {
+  if (net.online && net.connected) {
+    openStartModal();
+  } else {
+    lobbyModal.dataset.allowClose = "1";
+    openLobbyModal();
+  }
 });
 
+// Lobby listeners
+closeLobbyModalBtn.addEventListener("click", () => lobbyModal.classList.add("hidden"));
+createRoomBtn.addEventListener("click", createRoom);
+joinRoomForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  joinRoom(roomCodeInput.value);
+});
+roomCodeInput.addEventListener("input", () => {
+  roomCodeInput.value = roomCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+});
+copyLinkBtn.addEventListener("click", async () => {
+  const url = getShareUrl(net.roomCode);
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("📋 Link copiado! Mande no WhatsApp.");
+  } catch {
+    showToast(`Código da sala: ${net.roomCode}`);
+  }
+});
+cancelRoomBtn.addEventListener("click", () => {
+  destroyPeer();
+  lobbyInitialView.classList.remove("hidden");
+  lobbyWaitingView.classList.add("hidden");
+  updateHUD();
+});
+playOfflineBtn.addEventListener("click", () => {
+  destroyPeer();
+  lobbyModal.classList.add("hidden");
+  updateHUD();
+  if (!state.secretId) openStartModal();
+});
+
+// Start modal listeners
+closeStartModalBtn.addEventListener("click", () => startModal.classList.add("hidden"));
+startRandomBtn.addEventListener("click", () => {
+  const chars = getActiveCharacters();
+  let pool = chars;
+  if (chars.length > 1 && state.secretId !== null) {
+    pool = chars.filter((c) => c.id !== state.secretId);
+  }
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  confirmSecretChoice(chosen.id, { resetFlipped: true });
+});
 startManualBtn.addEventListener("click", () => {
   manualPicker.classList.toggle("hidden");
 });
-
 resetBoardOnlyBtn.addEventListener("click", () => {
   resetBoard();
   startModal.classList.add("hidden");
 });
-
+openLobbyFromStartBtn.addEventListener("click", () => {
+  startModal.classList.add("hidden");
+  lobbyModal.dataset.allowClose = "1";
+  openLobbyModal();
+});
 resetScoreBtn.addEventListener("click", () => {
-  state.score = 0;
-  saveState();
+  if (net.online) {
+    net.myScore = 0;
+    net.oppScore = 0;
+  } else {
+    state.score = 0;
+    saveState();
+  }
   updateHUD();
   showToast("Placar zerado!");
 });
 
+// Dock listeners
 secretPreviewBtn.addEventListener("click", () => {
   if (!state.secretId) {
     openStartModal();
@@ -523,31 +1226,53 @@ secretPreviewBtn.addEventListener("click", () => {
     openSecretZoom();
   }
 });
-
 toggleHideBtn.addEventListener("click", toggleHideSecret);
-
 quickRandomBtn.addEventListener("click", () => {
-  pickRandomSecret({ resetFlipped: false });
+  const chosen = pickRandomSecret({ resetFlipped: false });
+  if (net.online && net.phase === "picking") {
+    net.myReady = true;
+    sendMsg({ type: "ready", ready: true });
+    checkBothReadyAndStart();
+  }
+  updateHUD();
+});
+
+passTurnBtn.addEventListener("click", () => {
+  if (!net.online || !isMyTurn()) return;
+  net.turn = net.role === "host" ? "guest" : "host";
+  sendMsg({ type: "pass_turn" });
+  updateHUD();
+  showToast("➡️ Você passou a vez!");
 });
 
 openGuessBtn.addEventListener("click", openGuessModal);
-closeGuessModalBtn.addEventListener("click", () => guessModal.classList.add("hidden"));
 
+// Guess modal listeners
+closeGuessModalBtn.addEventListener("click", () => guessModal.classList.add("hidden"));
 guessToggleAllBtn.addEventListener("click", () => {
   guessShowAll = !guessShowAll;
   renderGuessGrid();
 });
-
 guessBackBtn.addEventListener("click", () => {
   guessRevealView.classList.add("hidden");
   guessListView.classList.remove("hidden");
 });
-
+cancelOnlineGuessBtn.addEventListener("click", () => {
+  guessRevealView.classList.add("hidden");
+  guessListView.classList.remove("hidden");
+});
+confirmOnlineGuessBtn.addEventListener("click", () => {
+  if (!net.online || !net.connected || currentGuessId === null) return;
+  net.waitingForGuessResult = true;
+  sendMsg({ type: "guess", guessedId: currentGuessId });
+  updateHUD();
+  guessModal.classList.add("hidden");
+  showToast("🎯 Chute enviado! Checando...");
+});
 guessMissBtn.addEventListener("click", () => {
   guessModal.classList.add("hidden");
   showToast("Não foi dessa vez! Continue jogando 😅");
 });
-
 guessWinBtn.addEventListener("click", () => {
   state.score += 1;
   saveState();
@@ -561,6 +1286,12 @@ guessWinBtn.addEventListener("click", () => {
   }, 1100);
 });
 
+// Result modal
+rematchBtn.addEventListener("click", () => {
+  startOnlineRematch({ fromRemote: false });
+});
+
+// Secret zoom modal
 closeZoomModalBtn.addEventListener("click", () => secretZoomModal.classList.add("hidden"));
 zoomHideBtn.addEventListener("click", () => {
   state.secretHidden = true;
@@ -575,7 +1306,7 @@ zoomRandomBtn.addEventListener("click", () => {
   zoomName.textContent = chosen.name;
 });
 
-// Close modals when tapping backdrop
+// Close modals on backdrop click
 [startModal, guessModal, secretZoomModal].forEach((modal) => {
   modal.addEventListener("click", (e) => {
     if (e.target === modal) modal.classList.add("hidden");
@@ -586,6 +1317,13 @@ zoomRandomBtn.addEventListener("click", () => {
 applyTheme();
 updateModeUI();
 renderBoard();
-if (!state.secretId) {
-  openStartModal();
+
+const urlParams = new URLSearchParams(window.location.search);
+const roomParam = urlParams.get("sala");
+if (roomParam) {
+  openLobbyModal();
+  roomCodeInput.value = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  joinRoom(roomParam);
+} else {
+  openLobbyModal();
 }
