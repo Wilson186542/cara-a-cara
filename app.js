@@ -1,8 +1,8 @@
 /* Cara a Cara Online — Game Logic */
 
-const STORAGE_KEY = "cara_a_cara_online_v1";
+const STORAGE_KEY = "cara_a_cara_online_v2";
 
-const CHARACTERS = [
+const CLASSIC_CHARACTERS = [
   { id: 1, name: "Luzia", img: "assets/people/01.jpg" },
   { id: 2, name: "Pedro", img: "assets/people/02.jpg" },
   { id: 3, name: "João", img: "assets/people/03.jpg" },
@@ -29,8 +29,36 @@ const CHARACTERS = [
   { id: 24, name: "Fernanda", img: "assets/people/24.jpg" },
 ];
 
+const ZOADO_CHARACTERS = [
+  { id: 1, name: "Bolsonaro", img: "assets/zoado/01.jpg" },
+  { id: 2, name: "Lula", img: "assets/zoado/02.jpg" },
+  { id: 3, name: "Taylor Swift", img: "assets/zoado/03.png" },
+  { id: 4, name: "Neymar", img: "assets/zoado/04.jpg" },
+  { id: 5, name: "Faustão", img: "assets/zoado/05.jpg" },
+  { id: 6, name: "Silvio Santos", img: "assets/zoado/06.jpg" },
+  { id: 7, name: "Anitta", img: "assets/zoado/07.jpg" },
+  { id: 8, name: "Xuxa", img: "assets/zoado/08.png" },
+  { id: 9, name: "Gretchen", img: "assets/zoado/09.jpg" },
+  { id: 10, name: "Elon Musk", img: "assets/zoado/10.jpg" },
+  { id: 11, name: "Nicolas Cage", img: "assets/zoado/11.jpg" },
+  { id: 12, name: "Einstein", img: "assets/zoado/12.jpg" },
+  { id: 13, name: "Doge", img: "assets/zoado/13.jpg" },
+  { id: 14, name: "Ronaldinho", img: "assets/zoado/14.jpg" },
+  { id: 15, name: "Beyoncé", img: "assets/zoado/15.jpg" },
+  { id: 16, name: "Messi", img: "assets/zoado/16.jpg" },
+  { id: 17, name: "CR7", img: "assets/zoado/17.jpg" },
+  { id: 18, name: "Zeca Pagodinho", img: "assets/zoado/18.jpg" },
+  { id: 19, name: "Chaves", img: "assets/zoado/19.jpg" },
+  { id: 20, name: "Snoop Dogg", img: "assets/zoado/20.jpg" },
+  { id: 21, name: "The Rock", img: "assets/zoado/21.jpg" },
+  { id: 22, name: "Lady Gaga", img: "assets/zoado/22.jpg" },
+  { id: 23, name: "Donald Trump", img: "assets/zoado/23.jpg" },
+  { id: 24, name: "Capivara", img: "assets/zoado/24.jpg" },
+];
+
 const DEFAULT_STATE = {
   theme: "red",
+  mode: "zoado",
   flipped: [],
   secretId: null,
   secretHidden: false,
@@ -51,6 +79,11 @@ const themeToggleBtn = document.getElementById("theme-toggle-btn");
 const themeLabel = document.getElementById("theme-label");
 const metaThemeColor = document.getElementById("meta-theme-color");
 const newGameBtn = document.getElementById("new-game-btn");
+const modeToggleBtn = document.getElementById("mode-toggle-btn");
+const modeToggleIcon = document.getElementById("mode-toggle-icon");
+const modeToggleLabel = document.getElementById("mode-toggle-label");
+const modalModeZoado = document.getElementById("modal-mode-zoado");
+const modalModeClassic = document.getElementById("modal-mode-classic");
 
 const secretSlot = document.getElementById("secret-slot");
 const secretPreviewBtn = document.getElementById("secret-preview-btn");
@@ -100,6 +133,7 @@ function loadState() {
     const parsed = JSON.parse(raw);
     return {
       theme: parsed.theme === "blue" ? "blue" : "red",
+      mode: parsed.mode === "classic" ? "classic" : "zoado",
       flipped: Array.isArray(parsed.flipped) ? parsed.flipped.filter((n) => Number.isInteger(n)) : [],
       secretId: Number.isInteger(parsed.secretId) ? parsed.secretId : null,
       secretHidden: Boolean(parsed.secretHidden),
@@ -108,6 +142,10 @@ function loadState() {
   } catch {
     return { ...DEFAULT_STATE };
   }
+}
+
+function getActiveCharacters() {
+  return state.mode === "classic" ? CLASSIC_CHARACTERS : ZOADO_CHARACTERS;
 }
 
 function saveState() {
@@ -119,7 +157,32 @@ function saveState() {
 }
 
 function getCharacter(id) {
-  return CHARACTERS.find((c) => c.id === id) || null;
+  return getActiveCharacters().find((c) => c.id === id) || null;
+}
+
+function updateModeUI() {
+  const isZoado = state.mode === "zoado";
+  modeToggleIcon.textContent = isZoado ? "🤡" : "🧑";
+  modeToggleLabel.textContent = isZoado ? "Zoado" : "Clássico";
+  modalModeZoado.classList.toggle("active", isZoado);
+  modalModeClassic.classList.toggle("active", !isZoado);
+}
+
+function setMode(newMode) {
+  if (newMode !== "zoado" && newMode !== "classic") return;
+  if (state.mode === newMode) {
+    updateModeUI();
+    return;
+  }
+  state.mode = newMode;
+  state.flipped = [];
+  state.secretId = null;
+  state.secretHidden = false;
+  saveState();
+  updateModeUI();
+  renderBoard();
+  renderManualGrid();
+  showToast(newMode === "zoado" ? "Modo Zoado ativado! 🤡" : "Modo Clássico ativado! 🧑");
 }
 
 function showToast(msg) {
@@ -150,8 +213,9 @@ function toggleTheme() {
 function renderBoard() {
   boardGrid.innerHTML = "";
   const flippedSet = new Set(state.flipped);
+  const chars = getActiveCharacters();
 
-  CHARACTERS.forEach((char) => {
+  chars.forEach((char) => {
     const isFlipped = flippedSet.has(char.id);
     const btn = document.createElement("button");
     btn.type = "button";
@@ -184,8 +248,9 @@ function renderBoard() {
 }
 
 function updateHUD() {
-  const standing = CHARACTERS.length - state.flipped.length;
-  remainingBadge.textContent = `${standing}/${CHARACTERS.length}`;
+  const chars = getActiveCharacters();
+  const standing = chars.length - state.flipped.length;
+  remainingBadge.textContent = `${standing}/${chars.length}`;
   scoreValue.textContent = String(state.score);
 
   const secret = getCharacter(state.secretId);
@@ -197,7 +262,7 @@ function updateHUD() {
     toggleHideIcon.textContent = state.secretHidden ? "👁️" : "🙈";
     toggleHideText.textContent = state.secretHidden ? "Mostrar" : "Ocultar";
   } else {
-    secretImg.src = CHARACTERS[0].img;
+    secretImg.src = chars[0].img;
     secretName.textContent = "Escolher...";
     secretSlot.classList.add("is-hidden");
     toggleHideIcon.textContent = "👁️";
@@ -206,6 +271,7 @@ function updateHUD() {
 }
 
 function toggleCard(id) {
+  const chars = getActiveCharacters();
   const idx = state.flipped.indexOf(id);
   if (idx >= 0) {
     state.flipped.splice(idx, 1);
@@ -225,13 +291,13 @@ function toggleCard(id) {
       el.setAttribute("aria-label", `${char.name}${isFlipped ? " (abaixado)" : ""}`);
     }
   }
-  const standing = CHARACTERS.length - state.flipped.length;
-  remainingBadge.textContent = `${standing}/${CHARACTERS.length}`;
+  const standing = chars.length - state.flipped.length;
+  remainingBadge.textContent = `${standing}/${chars.length}`;
 }
 
 function renderManualGrid() {
   manualGrid.innerHTML = "";
-  CHARACTERS.forEach((char) => {
+  getActiveCharacters().forEach((char) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `mini-card${state.secretId === char.id ? " selected" : ""}`;
@@ -255,9 +321,10 @@ function openStartModal() {
 }
 
 function pickRandomSecret({ resetFlipped = false } = {}) {
-  let pool = CHARACTERS;
-  if (CHARACTERS.length > 1 && state.secretId !== null) {
-    pool = CHARACTERS.filter((c) => c.id !== state.secretId);
+  const chars = getActiveCharacters();
+  let pool = chars;
+  if (chars.length > 1 && state.secretId !== null) {
+    pool = chars.filter((c) => c.id !== state.secretId);
   }
   const chosen = pool[Math.floor(Math.random() * pool.length)];
   selectSecret(chosen.id, { resetFlipped });
@@ -314,12 +381,13 @@ function openGuessModal() {
 }
 
 function renderGuessGrid() {
+  const chars = getActiveCharacters();
   const flippedSet = new Set(state.flipped);
   const candidates = guessShowAll
-    ? CHARACTERS
-    : CHARACTERS.filter((c) => !flippedSet.has(c.id));
+    ? chars
+    : chars.filter((c) => !flippedSet.has(c.id));
 
-  const list = candidates.length > 0 ? candidates : CHARACTERS;
+  const list = candidates.length > 0 ? candidates : chars;
   guessToggleAllBtn.textContent = guessShowAll ? "Só de pé" : "Ver todas (24)";
 
   if (candidates.length === 0) {
@@ -405,6 +473,15 @@ function fireConfetti() {
 
 /* ---------- Event Listeners ---------- */
 themeToggleBtn.addEventListener("click", toggleTheme);
+
+modeToggleBtn.addEventListener("click", () => {
+  const next = state.mode === "zoado" ? "classic" : "zoado";
+  setMode(next);
+  openStartModal();
+});
+
+modalModeZoado.addEventListener("click", () => setMode("zoado"));
+modalModeClassic.addEventListener("click", () => setMode("classic"));
 
 scoreBtn.addEventListener("click", () => {
   state.score += 1;
@@ -507,6 +584,7 @@ zoomRandomBtn.addEventListener("click", () => {
 
 // Initialize
 applyTheme();
+updateModeUI();
 renderBoard();
 if (!state.secretId) {
   openStartModal();

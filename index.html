@@ -28,6 +28,11 @@
           <span id="score-value">0</span>
         </button>
 
+        <button class="pill-btn mode-btn" id="mode-toggle-btn" type="button" title="Alternar entre Modo Zoado e Modo Clássico">
+          <span id="mode-toggle-icon" aria-hidden="true">🤡</span>
+          <span id="mode-toggle-label">Zoado</span>
+        </button>
+
         <button class="icon-btn theme-btn" id="theme-toggle-btn" type="button" aria-label="Trocar cor do tabuleiro" title="Trocar cor do tabuleiro (Vermelho/Azul)">
           <span class="theme-dot"></span>
           <span class="theme-label" id="theme-label">Azul</span>
@@ -91,8 +96,13 @@
         <button class="modal-close-btn" id="close-start-modal" type="button" aria-label="Fechar">✕</button>
       </div>
       <p class="modal-subtitle">
-        Escolha quem vai ser a <strong>sua pessoa secreta</strong> (aquela que o outro jogador precisa adivinhar):
+        Escolha o modo e quem vai ser a <strong>sua pessoa secreta</strong> (aquela que o outro jogador precisa adivinhar):
       </p>
+
+      <div class="mode-selector" role="group" aria-label="Modo de jogo">
+        <button class="mode-pill active" id="modal-mode-zoado" type="button">🤡 Modo Zoado</button>
+        <button class="mode-pill" id="modal-mode-classic" type="button">🧑 Clássico</button>
+      </div>
 
       <div class="start-actions">
         <button class="primary-action-btn random-start-btn" id="start-random-btn" type="button">

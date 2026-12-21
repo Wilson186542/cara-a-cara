@@ -160,6 +160,44 @@ body {
   border: 1.5px solid rgba(253, 224, 71, 0.65);
 }
 
+.mode-btn {
+  background: #fef08a;
+  color: #1f2937;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.mode-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mode-pill {
+  appearance: none;
+  border: 2px solid #d1d5db;
+  background: #f9fafb;
+  color: #374151;
+  border-radius: 12px;
+  padding: 9px 10px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-pill.active {
+  background: #fef08a;
+  color: #1f2937;
+  border-color: var(--board-main);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12);
+}
+
+.mode-pill:active {
+  transform: scale(0.96);
+}
+
 .theme-btn {
   background: rgba(255, 255, 255, 0.94);
   color: #1f2937;
@@ -887,13 +925,17 @@ body.theme-blue .theme-dot {
   z-index: 100;
 }
 
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   .logo-badge {
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     padding: 4px 6px;
   }
   .theme-label {
     display: none;
+  }
+  .mode-btn {
+    padding: 6px 7px;
+    font-size: 0.72rem;
   }
   .new-game-btn {
     padding: 6px 8px;
@@ -903,5 +945,14 @@ body.theme-blue .theme-dot {
     min-width: 74px;
     font-size: 0.8rem;
     padding: 8px 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  .count-badge {
+    display: none;
+  }
+  #mode-toggle-label {
+    display: none;
   }
 }
