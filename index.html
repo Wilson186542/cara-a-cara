@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#d92626" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Cara a Cara Online</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="theme-red">
+  <div class="app-shell">
+    <!-- Top Header / Plastic Board Rim -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <div class="logo-badge" aria-label="Cara a Cara">
+          <span class="logo-main">Cara</span>
+          <span class="logo-mid">a</span>
+          <span class="logo-main">Cara</span>
+        </div>
+        <span class="count-badge" id="remaining-badge" title="Pessoas de pé">24/24</span>
+      </div>
+
+      <div class="top-actions">
+        <button class="pill-btn score-pill" id="score-btn" type="button" title="Toque para +1 ponto">
+          <span aria-hidden="true">⭐</span>
+          <span id="score-value">0</span>
+        </button>
+
+        <button class="icon-btn theme-btn" id="theme-toggle-btn" type="button" aria-label="Trocar cor do tabuleiro" title="Trocar cor do tabuleiro (Vermelho/Azul)">
+          <span class="theme-dot"></span>
+          <span class="theme-label" id="theme-label">Azul</span>
+        </button>
+
+        <button class="pill-btn new-game-btn" id="new-game-btn" type="button">
+          Nova Partida
+        </button>
+      </div>
+    </header>
+
+    <!-- Board Surface -->
+    <main class="board-container">
+      <div class="board-watermark" aria-hidden="true">cara a cara</div>
+      <div class="board-grid" id="board-grid" role="grid" aria-label="Tabuleiro Cara a Cara"></div>
+    </main>
+
+    <!-- Fixed Bottom Dock (Secret Slot + Guess Button) -->
+    <footer class="bottom-dock">
+      <div class="secret-slot" id="secret-slot">
+        <button class="secret-card-preview" id="secret-preview-btn" type="button" aria-label="Ver ou ocultar sua pessoa secreta">
+          <div class="secret-thumb-wrap">
+            <img id="secret-img" src="assets/people/01.jpg" alt="Pessoa secreta" />
+            <div class="secret-hidden-overlay" id="secret-hidden-overlay" aria-hidden="true">
+              <span>?</span>
+            </div>
+          </div>
+          <div class="secret-info">
+            <span class="secret-caption">Sua pessoa secreta</span>
+            <span class="secret-name" id="secret-name">Escolher...</span>
+          </div>
+        </button>
+
+        <div class="secret-controls">
+          <button class="dock-mini-btn" id="toggle-hide-btn" type="button" aria-label="Ocultar ou mostrar pessoa secreta" title="Ocultar/Mostrar">
+            <span id="toggle-hide-icon">🙈</span>
+            <span id="toggle-hide-text">Ocultar</span>
+          </button>
+          <button class="dock-mini-btn" id="quick-random-btn" type="button" aria-label="Sortear nova pessoa secreta" title="Sortear aleatório">
+            <span aria-hidden="true">🎲</span>
+            <span>Sortear</span>
+          </button>
+        </div>
+      </div>
+
+      <button class="guess-btn" id="open-guess-btn" type="button">
+        <span aria-hidden="true">🎯</span>
+        <span>Dar Chute</span>
+      </button>
+    </footer>
+  </div>
+
+  <!-- Confetti Canvas -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- Start / Pick Secret Modal -->
+  <div class="modal-backdrop hidden" id="start-modal" role="dialog" aria-modal="true" aria-labelledby="start-modal-title">
+    <div class="modal-card modal-start">
+      <div class="modal-header">
+        <h2 id="start-modal-title">Nova Partida!</h2>
+        <button class="modal-close-btn" id="close-start-modal" type="button" aria-label="Fechar">✕</button>
+      </div>
+      <p class="modal-subtitle">
+        Escolha quem vai ser a <strong>sua pessoa secreta</strong> (aquela que o outro jogador precisa adivinhar):
+      </p>
+
+      <div class="start-actions">
+        <button class="primary-action-btn random-start-btn" id="start-random-btn" type="button">
+          🎲 Sortear Aleatório
+        </button>
+        <button class="secondary-action-btn" id="start-manual-btn" type="button">
+          👆 Escolher Manualmente
+        </button>
+      </div>
+
+      <div class="manual-picker hidden" id="manual-picker">
+        <p class="picker-hint">Toque na pessoa que você quer ser:</p>
+        <div class="mini-grid" id="manual-grid"></div>
+      </div>
+
+      <div class="modal-footer-links">
+        <button class="text-link-btn" id="reset-board-only-btn" type="button">Só levantar todas as cartas</button>
+        <button class="text-link-btn danger-link" id="reset-score-btn" type="button">Zerar placar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guess Modal -->
+  <div class="modal-backdrop hidden" id="guess-modal" role="dialog" aria-modal="true" aria-labelledby="guess-modal-title">
+    <div class="modal-card modal-guess">
+      <div class="modal-header">
+        <h2 id="guess-modal-title">🎯 Dar Chute</h2>
+        <button class="modal-close-btn" id="close-guess-modal" type="button" aria-label="Fechar">✕</button>
+      </div>
+
+      <div id="guess-list-view">
+        <div class="guess-toolbar">
+          <p class="modal-subtitle" id="guess-subtitle">Toque na pessoa que você quer chutar:</p>
+          <button class="toggle-all-btn" id="guess-toggle-all-btn" type="button">Ver todas (24)</button>
+        </div>
+        <div class="mini-grid" id="guess-grid"></div>
+      </div>
+
+      <div class="guess-reveal hidden" id="guess-reveal-view">
+        <p class="reveal-banner">EU CHUTO:</p>
+        <div class="reveal-card">
+          <img id="reveal-img" src="assets/people/01.jpg" alt="" />
+          <div class="reveal-name" id="reveal-name">Pedro</div>
+        </div>
+        <p class="reveal-prompt">Mostre para o outro jogador e pergunte se você acertou!</p>
+        <div class="reveal-actions">
+          <button class="primary-action-btn win-btn" id="guess-win-btn" type="button">
+            Acertei! 🎉
+          </button>
+          <button class="secondary-action-btn miss-btn" id="guess-miss-btn" type="button">
+            Errei 😅
+          </button>
+        </div>
+        <button class="text-link-btn" id="guess-back-btn" type="button">← Escolher outra pessoa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Secret Full Zoom Modal -->
+  <div class="modal-backdrop hidden" id="secret-zoom-modal" role="dialog" aria-modal="true" aria-labelledby="secret-zoom-title">
+    <div class="modal-card modal-zoom">
+      <div class="modal-header">
+        <h2 id="secret-zoom-title">Sua Pessoa Secreta</h2>
+        <button class="modal-close-btn" id="close-zoom-modal" type="button" aria-label="Fechar">✕</button>
+      </div>
+      <div class="zoom-card-wrap" id="zoom-card-wrap">
+        <img id="zoom-img" src="assets/people/01.jpg" alt="" />
+        <div class="zoom-name" id="zoom-name">Pedro</div>
+      </div>
+      <div class="zoom-actions">
+        <button class="primary-action-btn" id="zoom-hide-btn" type="button">🙈 Ocultar no rodapé</button>
+        <button class="secondary-action-btn" id="zoom-random-btn" type="button">🎲 Trocar aleatório</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
