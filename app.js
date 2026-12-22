@@ -1,7 +1,11 @@
-/* Cara a Cara Online — Real-time 2-Player Multiplayer (PeerJS) + Offline Mode */
+/* Cara a Cara Online — Real-time 2-Player Multiplayer (MQTT over WSS) + Offline Mode */
 
 const STORAGE_KEY = "cara_a_cara_online_v2";
-const PEER_PREFIX = "caraacara-br-w186542-";
+const TOPIC_PREFIX = "caraacara/w186542/v3/";
+const MQTT_BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+];
 
 const CLASSIC_CHARACTERS = [
   { id: 1, name: "Luzia", img: "assets/people/01.jpg" },
@@ -71,14 +75,19 @@ let guessShowAll = false;
 let currentGuessId = null;
 let toastTimer = null;
 
-// Online multiplayer state
+// Online multiplayer state (MQTT over WSS)
 const net = {
   online: false,
   role: null, // "host" | "guest"
   roomCode: null,
-  peer: null,
-  conn: null,
-  connected: false,
+  clientId: "u_" + Math.random().toString(36).slice(2, 10),
+  client: null,
+  brokerIndex: 0,
+  connected: false, // true once BOTH players have shaken hands
+  brokerConnected: false,
+  peerId: null,
+  joinTimer: null,
+  connectTimeout: null,
   phase: "lobby", // "lobby" | "picking" | "playing" | "finished"
   myReady: false,
   oppReady: false,
@@ -739,24 +748,43 @@ function showResultModal({ iWon, guessedId, oppSecretId }) {
   if (iWon) fireConfetti();
 }
 
-/* ---------- PeerJS Networking ---------- */
-function destroyPeer() {
-  if (net.conn) {
-    try {
-      net.conn.close();
-    } catch {}
-    net.conn = null;
+/* ---------- MQTT over WSS Networking ---------- */
+function getHostTopic(code) {
+  return `${TOPIC_PREFIX}${code}/host`;
+}
+
+function getEventsTopic(code) {
+  return `${TOPIC_PREFIX}${code}/events`;
+}
+
+function clearNetTimers() {
+  if (net.joinTimer) {
+    clearInterval(net.joinTimer);
+    net.joinTimer = null;
   }
-  if (net.peer) {
+  if (net.connectTimeout) {
+    clearTimeout(net.connectTimeout);
+    net.connectTimeout = null;
+  }
+}
+
+function destroyPeer() {
+  clearNetTimers();
+  if (net.client) {
     try {
-      net.peer.destroy();
+      if (net.role === "host" && net.roomCode && net.client.connected) {
+        net.client.publish(getHostTopic(net.roomCode), "", { retain: true, qos: 0 });
+      }
+      net.client.end(true);
     } catch {}
-    net.peer = null;
+    net.client = null;
   }
   net.online = false;
   net.connected = false;
+  net.brokerConnected = false;
   net.role = null;
   net.roomCode = null;
+  net.peerId = null;
   net.phase = "lobby";
   net.myReady = false;
   net.oppReady = false;
@@ -765,63 +793,82 @@ function destroyPeer() {
 }
 
 function sendMsg(payload) {
-  if (net.conn && net.conn.open) {
-    try {
-      net.conn.send(payload);
-    } catch (e) {
-      console.warn("sendMsg error:", e);
-    }
+  if (!net.client || !net.roomCode) return;
+  try {
+    const packet = JSON.stringify({ ...payload, from: net.clientId });
+    net.client.publish(getEventsTopic(net.roomCode), packet, { qos: 1 });
+  } catch (e) {
+    console.warn("sendMsg error:", e);
   }
 }
 
-function setupConnection(conn) {
-  net.conn = conn;
+function onBothPlayersConnected(initialMode) {
+  if (net.connected) return;
+  clearNetTimers();
+  net.connected = true;
+  net.online = true;
+  net.phase = "picking";
+  net.myReady = false;
+  net.oppReady = false;
+  net.oppStanding = getActiveCharacters().length;
+  net.waitingForGuessResult = false;
 
-  conn.on("open", () => {
-    net.connected = true;
-    net.online = true;
-    net.phase = "picking";
-    net.myReady = false;
-    net.oppReady = false;
-    net.oppStanding = getActiveCharacters().length;
-    net.waitingForGuessResult = false;
+  if (initialMode === "zoado" || initialMode === "classic") {
+    state.mode = initialMode;
+  }
 
-    state.flipped = [];
-    state.secretId = null;
-    state.secretHidden = false;
-    saveState();
+  state.flipped = [];
+  state.secretId = null;
+  state.secretHidden = false;
+  if (net.role === "guest") {
+    state.theme = "blue";
+    applyTheme();
+  }
+  saveState();
 
-    // Host immediately broadcasts mode so both match right away
-    if (net.role === "host") {
-      net.modeLockedBy = "me";
-      sendMsg({ type: "sync_mode", mode: state.mode });
-    }
-
-    lobbyModal.classList.add("hidden");
-    renderBoard();
-    openStartModal();
-    showToast("🔗 Conectado! Escolha sua pessoa secreta.");
-  });
-
-  conn.on("data", handleRemoteMsg);
-
-  conn.on("close", () => {
-    if (!net.connected) return;
-    net.connected = false;
-    showToast("Outro jogador desconectou 😢", 4000);
-    updateHUD();
-  });
-
-  conn.on("error", (err) => {
-    console.warn("Peer conn error:", err);
-    showToast("Erro na conexão com a sala.");
-  });
+  lobbyModal.classList.add("hidden");
+  renderBoard();
+  openStartModal();
+  showToast("🔗 Conectado! Escolha sua pessoa secreta.");
 }
 
 function handleRemoteMsg(msg) {
   if (!msg || typeof msg !== "object") return;
+  if (msg.from === net.clientId) return;
 
   switch (msg.type) {
+    case "join": {
+      if (net.role !== "host") return;
+      if (net.peerId && net.peerId !== msg.from && net.connected) return;
+      net.peerId = msg.from;
+      net.modeLockedBy = "me";
+      sendMsg({
+        type: "welcome",
+        to: msg.from,
+        mode: state.mode,
+        hostReady: net.myReady,
+        phase: net.phase,
+        turn: net.turn,
+      });
+      if (!net.connected) {
+        onBothPlayersConnected(state.mode);
+      }
+      break;
+    }
+    case "welcome": {
+      if (net.role !== "guest") return;
+      if (msg.to && msg.to !== net.clientId) return;
+      net.peerId = msg.from;
+      net.modeLockedBy = "opp";
+      if (!net.connected) {
+        onBothPlayersConnected(msg.mode);
+      }
+      if (msg.hostReady) {
+        net.oppReady = true;
+        updateHUD();
+      }
+      break;
+    }
     case "sync_mode": {
       if (msg.mode === "zoado" || msg.mode === "classic") {
         net.modeLockedBy = "opp";
@@ -865,14 +912,12 @@ function handleRemoteMsg(msg) {
         guessedId,
         correct,
         targetSecretId: state.secretId,
-        guesserSecretId: null,
       });
 
       if (correct) {
         net.oppScore += 1;
         net.phase = "finished";
         updateHUD();
-        // Ask winner to reveal their own secret too (handled by guess_result echo below)
       } else {
         net.turn = net.role;
         updateHUD();
@@ -890,7 +935,6 @@ function handleRemoteMsg(msg) {
       if (msg.correct) {
         net.myScore += 1;
         net.phase = "finished";
-        // Share my secret back so the other phone can show both cards
         sendMsg({
           type: "reveal_win",
           winnerRole: net.role,
@@ -906,7 +950,6 @@ function handleRemoteMsg(msg) {
         });
       } else {
         guessModal.classList.add("hidden");
-        // Auto-flip down the wrongly guessed card if still standing
         if (!state.flipped.includes(msg.guessedId)) {
           toggleCard(msg.guessedId);
         }
@@ -956,25 +999,136 @@ function startOnlineRematch({ fromRemote = false } = {}) {
   }
 }
 
-function createRoom() {
-  if (typeof Peer === "undefined") {
-    showLobbyError("Sem internet ou PeerJS não carregou. Recarregue a página.");
+function connectMqttRoom({ role, code, brokerIndex = 0 }) {
+  if (typeof mqtt === "undefined") {
+    showLobbyError("Biblioteca de conexão não carregou. Recarregue a página.");
+    lobbyInitialView.classList.remove("hidden");
+    lobbyWaitingView.classList.add("hidden");
     return;
   }
+
+  clearNetTimers();
+  if (net.client) {
+    try {
+      net.client.end(true);
+    } catch {}
+    net.client = null;
+  }
+
+  net.role = role;
+  net.roomCode = code;
+  net.online = true;
+  net.connected = false;
+  net.brokerConnected = false;
+  net.brokerIndex = brokerIndex;
+  net.phase = "lobby";
+
+  const brokerUrl = MQTT_BROKERS[brokerIndex];
+  const mqttClientId = `cara_${net.clientId}_${Math.floor(Math.random() * 1000)}`;
+  const client = mqtt.connect(brokerUrl, {
+    clientId: mqttClientId,
+    clean: true,
+    keepalive: 25,
+    reconnectPeriod: 1500,
+    connectTimeout: 6000,
+    timerVariant: "native",
+  });
+  net.client = client;
+
+  // Failover to backup broker if first broker doesn't connect quickly
+  net.connectTimeout = setTimeout(() => {
+    if (!net.brokerConnected && net.client === client) {
+      if (brokerIndex + 1 < MQTT_BROKERS.length) {
+        lobbyWaitingStatus.textContent = "Tentando servidor alternativo...";
+        connectMqttRoom({ role, code, brokerIndex: brokerIndex + 1 });
+      } else {
+        showLobbyError("Não foi possível conectar ao servidor online. Verifique sua internet!");
+        lobbyInitialView.classList.remove("hidden");
+        lobbyWaitingView.classList.add("hidden");
+        destroyPeer();
+      }
+    }
+  }, 5500);
+
+  client.on("connect", () => {
+    if (net.client !== client) return;
+    net.brokerConnected = true;
+    clearTimeout(net.connectTimeout);
+    net.connectTimeout = null;
+
+    const hostTopic = getHostTopic(code);
+    const eventsTopic = getEventsTopic(code);
+
+    client.subscribe([hostTopic, eventsTopic], { qos: 1 }, (err) => {
+      if (err) {
+        console.warn("Subscribe error:", err);
+        return;
+      }
+
+      if (role === "host") {
+        // Publish retained room presence so Guest sees the room even if Host switches to WhatsApp
+        client.publish(
+          hostTopic,
+          JSON.stringify({ hostId: net.clientId, mode: state.mode, ts: Date.now() }),
+          { retain: true, qos: 1 }
+        );
+        if (!net.connected) {
+          lobbyWaitingStatus.textContent = "Sala pronta! Aguardando outro jogador entrar...";
+        }
+      } else {
+        lobbyWaitingStatus.textContent = "Conectado! Procurando a sala...";
+        const sendJoin = () => {
+          if (!net.connected && net.client === client && client.connected) {
+            sendMsg({ type: "join" });
+          }
+        };
+        sendJoin();
+        if (net.joinTimer) clearInterval(net.joinTimer);
+        net.joinTimer = setInterval(sendJoin, 2000);
+      }
+    });
+  });
+
+  client.on("message", (topic, payloadBuf) => {
+    if (net.client !== client) return;
+    const raw = payloadBuf ? payloadBuf.toString() : "";
+    if (!raw) return;
+
+    let msg;
+    try {
+      msg = JSON.parse(raw);
+    } catch {
+      return;
+    }
+
+    if (topic === getHostTopic(code)) {
+      if (role === "guest" && !net.connected && msg.hostId && msg.hostId !== net.clientId) {
+        lobbyWaitingStatus.textContent = "Sala encontrada! Aguardando criador conectar...";
+        sendMsg({ type: "join" });
+      }
+      return;
+    }
+
+    if (topic === getEventsTopic(code)) {
+      handleRemoteMsg(msg);
+    }
+  });
+
+  client.on("error", (err) => {
+    console.warn("MQTT error:", err);
+  });
+}
+
+function createRoom() {
   showLobbyError("");
   destroyPeer();
 
   const code = generateRoomCode();
-  const peerId = PEER_PREFIX + code;
-
-  net.role = "host";
-  net.roomCode = code;
-  net.online = true;
-  net.phase = "lobby";
   net.modeLockedBy = "me";
 
   lobbyInitialView.classList.add("hidden");
   lobbyWaitingView.classList.remove("hidden");
+  document.querySelector(".lobby-share-actions").classList.remove("hidden");
   lobbyCodeDisplay.textContent = code;
   lobbyWaitingStatus.textContent = "Criando sala...";
 
@@ -982,33 +1136,7 @@ function createRoom() {
   const waText = encodeURIComponent(`Vem jogar Cara a Cara Online comigo! 🎮\nSala: ${code}\n${shareUrl}`);
   whatsappShareBtn.href = `https://wa.me/?text=${waText}`;
 
-  const peer = new Peer(peerId);
-  net.peer = peer;
-
-  peer.on("open", () => {
-    lobbyWaitingStatus.textContent = "Aguardando outro jogador entrar...";
-  });
-
-  peer.on("connection", (conn) => {
-    if (net.conn && net.conn.open) {
-      conn.close();
-      return;
-    }
-    setupConnection(conn);
-  });
-
-  peer.on("error", (err) => {
-    console.warn("Host peer error:", err);
-    if (err.type === "unavailable-id") {
-      createRoom();
-      return;
-    }
-    lobbyWaitingStatus.textContent = "Erro ao criar sala.";
-    showLobbyError(`Erro ao conectar (${err.type || "rede"}). Tente novamente.`);
-    lobbyInitialView.classList.remove("hidden");
-    lobbyWaitingView.classList.add("hidden");
-    destroyPeer();
-  });
+  connectMqttRoom({ role: "host", code, brokerIndex: 0 });
 }
 
 function joinRoom(rawCode) {
@@ -1017,53 +1145,31 @@ function joinRoom(rawCode) {
     showLobbyError("Digite o código da sala (ex: K7M2).");
     return;
   }
-  if (typeof Peer === "undefined") {
-    showLobbyError("Sem internet ou PeerJS não carregou. Recarregue a página.");
-    return;
-  }
 
   showLobbyError("");
   destroyPeer();
 
-  net.role = "guest";
-  net.roomCode = code;
-  net.online = true;
-  net.phase = "lobby";
-
   lobbyInitialView.classList.add("hidden");
   lobbyWaitingView.classList.remove("hidden");
+  document.querySelector(".lobby-share-actions").classList.add("hidden");
   lobbyCodeDisplay.textContent = code;
   lobbyWaitingStatus.textContent = "Entrando na sala...";
 
-  const peer = new Peer();
-  net.peer = peer;
-
-  peer.on("open", () => {
-    const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
-    setupConnection(conn);
-
-    setTimeout(() => {
-      if (!net.connected && net.peer === peer) {
-        showLobbyError("Sala não encontrada ou demorou demais. Confira o código!");
-        lobbyInitialView.classList.remove("hidden");
-        lobbyWaitingView.classList.add("hidden");
-        destroyPeer();
-      }
-    }, 10000);
-  });
-
-  peer.on("error", (err) => {
-    console.warn("Guest peer error:", err);
-    showLobbyError(
-      err.type === "peer-unavailable"
-        ? "Sala não encontrada! Confira o código e se o outro jogador abriu a sala."
-        : `Erro ao entrar (${err.type || "rede"}).`
-    );
-    lobbyInitialView.classList.remove("hidden");
-    lobbyWaitingView.classList.add("hidden");
-    destroyPeer();
-  });
+  connectMqttRoom({ role: "guest", code, brokerIndex: 0 });
 }
+
+// Re-trigger handshake smoothly when returning from WhatsApp on mobile
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (!net.online || !net.client || !net.roomCode) return;
+  if (!net.client.connected) {
+    try {
+      net.client.reconnect();
+    } catch {}
+  } else if (net.role === "guest" && !net.connected) {
+    sendMsg({ type: "join" });
+  }
+});
 
 /* ---------- Confetti Celebration ---------- */
 function fireConfetti() {
